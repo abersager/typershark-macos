@@ -31,7 +31,9 @@ Wine prefix is set up.
   (`softwareupdate --install-rosetta`); the app tells you if it's missing.
 - If you copy the app to another Mac via download or AirDrop, Gatekeeper may say
   it's damaged or unverified, because the app is only ad-hoc signed. Run
-  `xattr -dr com.apple.quarantine "/Applications/Typer Shark.app"` once to fix that.
+  `xattr -dr com.apple.quarantine "/Applications/Typer Shark.app"` once to fix that,
+  or try to open it once, then click **Open Anyway** in System Settings → Privacy & Security.
+- You can move the app anywhere, even after the first launch. Saves and settings stay in your user folder.
 - Saves and state are kept in `~/Library/Application Support/Typer Shark/`. Player profiles are in
   `prefix/drive_c/Games/Typer Shark Deluxe/users/`, and the log of the last run
   is `last-run.log`. Delete the folder to reset everything. Rebuilding or replacing the app
