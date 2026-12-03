@@ -5,7 +5,8 @@
 #   ./build.sh [path/to/steam/game/folder]     (default: ./typershark)
 #
 # Output: dist/Typer Shark.app  (+ dist/Typer Shark.zip)
-# Needs:  Homebrew llvm + lld (to compile the 32-bit steam.dll stub), curl.
+# Needs:  Homebrew llvm + lld (to compile the 32-bit steam.dll stub), curl,
+#         python3 (a venv with the Unicorn emulator is created in build/).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
@@ -18,6 +19,11 @@ APP="$DIST/Typer Shark.app"
 WINE_VERSION="11.0_1"
 WINE_URL="https://github.com/Gcenx/macOS_Wine_builds/releases/download/${WINE_VERSION}/wine-stable-${WINE_VERSION}-macos-x64.tar.xz"
 WINE_SHA256="b50dc50ec7f41d58b115a6b685d4d1315ba3c797bd3aa0f49213f2703cb82388"
+
+CNC_VERSION="v7.1.0.0"
+CNC_URL="https://github.com/FunkyFr3sh/cnc-ddraw/releases/download/${CNC_VERSION}/cnc-ddraw.zip"
+CNC_SHA256="0b13ab89a64c9918189b1dadd449ef6ed3cb3b7b19cabd96d8adbd95505bb908"
+UNICORN_VERSION="2.1.4"
 
 CLANG="${CLANG:-$(brew --prefix llvm 2>/dev/null)/bin/clang}"
 LLD_LINK="${LLD_LINK:-$(brew --prefix lld 2>/dev/null)/bin/lld-link}"
@@ -35,13 +41,36 @@ echo "==> Building steam.dll stub"
 "$LLD_LINK" /nologo /dll /machine:x86 /nodefaultlib /entry:DllMainCRTStartup \
     /out:"$BUILD/steam.dll" "$BUILD/steam.obj"
 
-echo "==> Fetching Wine $WINE_VERSION"
-TARBALL="$CACHE/$(basename "$WINE_URL")"
-if [ ! -f "$TARBALL" ] || ! echo "$WINE_SHA256  $TARBALL" | shasum -a 256 -c - >/dev/null 2>&1; then
-    curl -fL --progress-bar -o "$TARBALL.part" "$WINE_URL"
-    mv "$TARBALL.part" "$TARBALL"
+echo "==> Unpacking bass.dll"
+# The game's audio DLL is PEtite-compressed, and its unpacking stub crashes
+# under Wine's WoW64 mode once cnc-ddraw is loaded. tools/unpack_bass emulates
+# the stub once here and writes a plain DLL.
+if ! "$BUILD/venv/bin/python" -I -c "import unicorn" 2>/dev/null; then
+    python3 -m venv "$BUILD/venv"
+    "$BUILD/venv/bin/pip" install -q "unicorn==$UNICORN_VERSION"
 fi
-echo "$WINE_SHA256  $TARBALL" | shasum -a 256 -c - >/dev/null || die "Wine checksum mismatch"
+"$BUILD/venv/bin/python" -I "$ROOT/tools/unpack_bass/unpack.py" "$SRC_GAME/bass.dll" "$BUILD/bass.dll"
+
+fetch() {  # fetch URL SHA256 -> prints cached path
+    local file="$CACHE/$3"
+    if [ ! -f "$file" ] || ! echo "$2  $file" | shasum -a 256 -c - >/dev/null 2>&1; then
+        curl -fL --progress-bar -o "$file.part" "$1" >&2
+        mv "$file.part" "$file"
+    fi
+    echo "$2  $file" | shasum -a 256 -c - >/dev/null || die "checksum mismatch for $1"
+    echo "$file"
+}
+
+echo "==> Fetching cnc-ddraw $CNC_VERSION"
+CNC_ZIP="$(fetch "$CNC_URL" "$CNC_SHA256" "cnc-ddraw-$CNC_VERSION.zip")"
+CNC_EXTRACT="$CACHE/cnc-ddraw-$CNC_VERSION"
+if [ ! -f "$CNC_EXTRACT/ddraw.dll" ]; then
+    rm -rf "$CNC_EXTRACT"; mkdir -p "$CNC_EXTRACT"
+    unzip -q "$CNC_ZIP" -d "$CNC_EXTRACT"
+fi
+
+echo "==> Fetching Wine $WINE_VERSION"
+TARBALL="$(fetch "$WINE_URL" "$WINE_SHA256" "$(basename "$WINE_URL")")"
 WINE_EXTRACT="$CACHE/wine-$WINE_VERSION"
 if [ ! -x "$WINE_EXTRACT/Wine Stable.app/Contents/Resources/wine/bin/wine" ]; then
     rm -rf "$WINE_EXTRACT"; mkdir -p "$WINE_EXTRACT"
@@ -61,6 +90,14 @@ rsync -a --exclude 'share/wine/mono' --exclude 'share/wine/gecko' \
 rsync -a --exclude 'steamapps' --exclude 'users' --exclude 'cached_*' \
     --exclude 'popcapgame*.exe' --exclude '.DS_Store' "$SRC_GAME/" "$RES/game/"
 cp "$BUILD/steam.dll" "$RES/game/steam.dll"
+cp "$BUILD/bass.dll" "$RES/game/bass.dll"
+# cnc-ddraw: DirectDraw replacement that scales the game into a resizable
+# window / fullscreen with upscaling shaders. Its ddraw.ini is created by the
+# launcher from the template, so the user's saved window state survives updates.
+cp "$CNC_EXTRACT/ddraw.dll" "$RES/game/ddraw.dll"
+rsync -a --exclude 'shader-package.zip' "$CNC_EXTRACT/Shaders/" "$RES/game/Shaders/"
+cp "$ROOT/launcher/ddraw.ini" "$RES/ddraw.ini"
+cp "$ROOT/third_party/cnc-ddraw-LICENSE.txt" "$RES/game/cnc-ddraw-LICENSE.txt"
 # Stamp so the launcher re-syncs the installed copy after a rebuild.
 ( cd "$RES/game" && find . -type f -print0 | sort -z | xargs -0 shasum -a 1 | shasum -a 1 | cut -c1-16 ) > "$RES/game-version"
 

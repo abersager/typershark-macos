@@ -11,14 +11,23 @@ LOG="$DATA/last-run.log"
 
 export WINEPREFIX="$DATA/prefix"
 export WINEDEBUG="${WINEDEBUG:--all}"
-export WINEDLLOVERRIDES="mscoree,mshtml,winemenubuilder.exe="  # no Mono/Gecko prompts, no menu entries
+# ddraw: use cnc-ddraw from the game folder. mscoree/mshtml: no Mono/Gecko
+# install prompts. winemenubuilder: no Launchpad/menu entries.
+export WINEDLLOVERRIDES="ddraw=n,b;mscoree,mshtml,winemenubuilder.exe="
 export MVK_CONFIG_LOG_LEVEL=0
 export PATH="$RES/wine/bin:$PATH"
 
 GAME="$WINEPREFIX/drive_c/Games/Typer Shark Deluxe"
+SETTINGS="$DATA/settings.conf"
 
 alert() {
     /usr/bin/osascript -e "display alert \"Typer Shark\" message \"$1\" as critical" >/dev/null 2>&1
+}
+
+setting() {  # setting NAME DEFAULT
+    local v
+    v="$(sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*\([^[:space:]#]*\).*/\1/p" "$SETTINGS" 2>/dev/null | tail -1)"
+    echo "${v:-$2}"
 }
 
 # Wine on macOS is x86_64 only, so Apple Silicon Macs need Rosetta 2.
@@ -34,16 +43,23 @@ exec >"$LOG" 2>&1
 if [ ! -f "$WINEPREFIX/.typershark-prefix" ]; then
     echo "Creating Wine prefix in $WINEPREFIX"
     wine wineboot --init || { alert "Setting up Wine failed. See $LOG"; exit 1; }
-    # The game is 2D DirectDraw; wined3d's OpenGL path draws only a white
-    # window on macOS, the GDI (software) path works.
+    # Only used if cnc-ddraw is bypassed: wined3d's OpenGL path draws a white
+    # window on macOS, its GDI (software) path works.
     wine reg add 'HKCU\Software\Wine\Direct3D' /v renderer /t REG_SZ /d gdi /f
     wineserver --wait
     touch "$WINEPREFIX/.typershark-prefix"
 fi
 
+# Earlier versions scaled the window by raising Wine's DPI; cnc-ddraw does the
+# scaling now, so make sure the DPI is back at the default.
+if [ -f "$WINEPREFIX/.typershark-dpi" ]; then
+    wine reg add 'HKCU\Control Panel\Desktop' /v LogPixels /t REG_DWORD /d 96 /f
+    rm -f "$WINEPREFIX/.typershark-dpi"
+fi
+
 # Install or update the game files. The game writes its save data (users/)
 # and caches into its own folder, so it runs from this writable copy; files
-# that only exist in the copy (saves) are never touched.
+# that only exist in the copy (saves, ddraw.ini) are never touched.
 BUNDLE_STAMP="$(cat "$RES/game-version" 2>/dev/null)"
 if [ ! -f "$GAME/WinTS.exe" ] || [ "$(cat "$GAME/.bundle-version" 2>/dev/null)" != "$BUNDLE_STAMP" ]; then
     echo "Installing game files to $GAME"
@@ -52,36 +68,55 @@ if [ ! -f "$GAME/WinTS.exe" ] || [ "$(cat "$GAME/.bundle-version" 2>/dev/null)" 
     echo "$BUNDLE_STAMP" > "$GAME/.bundle-version"
 fi
 
-# Window scaling. The game renders at a fixed 640x480; Wine (10+) scales
-# windows of non-DPI-aware programs when the system DPI is above 96, so the
-# DPI setting doubles as a window-size multiplier (with smooth filtering).
-SETTINGS="$DATA/settings.conf"
 if [ ! -f "$SETTINGS" ]; then
     cat > "$SETTINGS" <<'EOF'
 # Typer Shark settings (applied on the next launch)
-
-# Window size as a multiple of the game's native 640x480.
-#   auto = largest size that fits the main screen
-#   or a number such as 1, 1.5, 2, 2.5, 3
-SCALE=auto
 EOF
 fi
-SCALE="$(sed -n 's/^[[:space:]]*SCALE[[:space:]]*=[[:space:]]*\([0-9.a-zA-Z]*\).*/\1/p' "$SETTINGS" | tail -1)"
-if ! [[ "$SCALE" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
-    # auto: fit 640x480 plus a title bar into the visible area of the main screen
+if ! grep -q '^[[:space:]]*FILTER[[:space:]]*=' "$SETTINGS"; then
+    cat >> "$SETTINGS" <<'EOF'
+
+# Upscaling filter for the game's 640x480 picture:
+#   lanczos   sharp, closest to the original art (default)
+#   bicubic   slightly softer
+#   fsr       AMD FidelityFX Super Resolution, sharpened edges
+#   xbrz      pixel-art smoothing, makes the art look painted
+#   bilinear  softest
+#   nearest   blocky pixels
+#   crt       CRT monitor look
+FILTER=lanczos
+
+# Window: drag to resize. Option+Return toggles fullscreen.
+# Size, position and fullscreen state are remembered when you quit.
+EOF
+fi
+
+# cnc-ddraw config: created once with a window that fits the main screen,
+# afterwards cnc-ddraw keeps the window size/position/fullscreen state in it.
+INI="$GAME/ddraw.ini"
+if [ ! -f "$INI" ]; then
     read -r VIS_W VIS_H < <(/usr/bin/osascript -l JavaScript -e \
         'ObjC.import("AppKit"); var f=$.NSScreen.mainScreen.visibleFrame; f.size.width+" "+f.size.height' 2>/dev/null)
-    SCALE="$(/usr/bin/awk -v w="${VIS_W:-640}" -v h="${VIS_H:-508}" 'BEGIN {
+    read -r WIN_W WIN_H < <(/usr/bin/awk -v w="${VIS_W:-1280}" -v h="${VIS_H:-1000}" 'BEGIN {
         s = (w - 16) / 640; t = (h - 40) / 480; if (t < s) s = t;
-        s = int(s * 4) / 4; if (s < 1) s = 1; print s }')"
+        s = int(s * 4) / 4; if (s < 1) s = 1; print int(640 * s), int(480 * s) }')
+    sed -e "s/^width=.*/width=$WIN_W/" -e "s/^height=.*/height=$WIN_H/" "$RES/ddraw.ini" > "$INI"
 fi
-DPI="$(/usr/bin/awk -v s="$SCALE" 'BEGIN { d = int(96 * s + 0.5); if (d < 96) d = 96; if (d > 480) d = 480; print d }')"
-if [ "$(cat "$WINEPREFIX/.typershark-dpi" 2>/dev/null)" != "$DPI" ]; then
-    echo "Setting scale $SCALE (DPI $DPI)"
-    wine reg add 'HKCU\Control Panel\Desktop' /v LogPixels /t REG_DWORD /d "$DPI" /f
-    wineserver --wait
-    echo "$DPI" > "$WINEPREFIX/.typershark-dpi"
-fi
+case "$(setting FILTER lanczos)" in
+    fsr)      SHADER='Shaders\\interpolation\\fsr.glsl' ;;
+    xbrz)     SHADER='Shaders\\xbrz\\xbrz-freescale-multipass.glsl' ;;
+    bicubic)  SHADER='Shaders\\interpolation\\catmull-rom-bilinear.glsl' ;;
+    bilinear) SHADER='Shaders\\interpolation\\bilinear.glsl' ;;
+    nearest)  SHADER='Shaders\\nearest-neighbor.glsl' ;;
+    crt)      SHADER='Shaders\\crt\\crt-lottes-fast-no-warp-bilinear.glsl' ;;
+    *)        SHADER='Shaders\\interpolation\\lanczos2-sharp.glsl' ;;
+esac
+sed -i '' "s|^shader=.*|shader=$SHADER|" "$INI"
+
+# cnc-ddraw only takes over (and scales) when the game uses its fullscreen
+# mode, so always start the game in that mode. The game's own windowed/
+# fullscreen option is irrelevant here; Option+Return toggles instead.
+wine reg add 'HKLM\Software\PopCap\TyperShark' /v ScreenMode /t REG_DWORD /d 1 /f /reg:32
 
 cd "$GAME" || exit 1
 wine WinTS.exe "$@"

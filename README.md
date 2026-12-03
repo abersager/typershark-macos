@@ -11,13 +11,15 @@ redistribute the built app.
 
 1. In Steam (on any machine), download Typer Shark! Deluxe and copy its install
    folder (the one containing `WinTS.exe`) to `./typershark`.
-2. Install the toolchain for the small `steam.dll` stub: `brew install llvm lld`
+2. Install the toolchain: `brew install llvm lld` (for the small `steam.dll` stub) and
+   Python 3. The build sets up a venv in `build/venv` with [Unicorn](https://pypi.org/project/unicorn/)
+   to unpack `bass.dll`.
 3. Run `./build.sh` (or `./build.sh /path/to/game/folder`).
 
 The output is `dist/Typer Shark.app`: about 385 MB, or about 128 MB as `dist/Typer Shark.zip`.
 The build downloads a pinned, checksum-verified
 [Gcenx macOS Wine](https://github.com/Gcenx/macOS_Wine_builds) build (11.0 stable)
-once and caches it in `build/cache`.
+and cnc-ddraw release once, and caches them in `build/cache`.
 
 ## Run
 
@@ -34,19 +36,27 @@ Wine prefix is set up.
   is `last-run.log`. Delete the folder to reset everything. Rebuilding or replacing the app
   keeps your saves.
 
-## Window size
+## Window, fullscreen and upscaling
 
-The game renders at a fixed 640×480. By default the app scales the window to the
-largest size that fits your main screen, with smooth (bilinear) filtering. To pick
-a size yourself, edit `~/Library/Application Support/Typer Shark/settings.conf`:
+The game renders at a fixed 640×480. The app shows it through
+[cnc-ddraw](https://github.com/FunkyFr3sh/cnc-ddraw), which scales that picture with
+an OpenGL shader:
+
+- The first window is the largest size that fits your main screen. Drag its edges to resize it.
+- **Option+Return** switches between the window and fullscreen.
+- Window size, position and fullscreen state are remembered when you quit
+  (in `prefix/drive_c/Games/Typer Shark Deluxe/ddraw.ini`).
+- The game's own "Full Screen" checkbox has no effect.
+
+To change the upscaling filter, edit
+`~/Library/Application Support/Typer Shark/settings.conf`. The change applies on the next launch:
 
 ```
-SCALE=auto      # or 1, 1.5, 2, 2.5, 3 ...
+FILTER=lanczos   # lanczos (default), bicubic, fsr, xbrz, bilinear, nearest, crt
 ```
 
-This uses Wine's built-in DPI scaling for old programs. The window can't be
-resized by dragging, and the game's own "Full Screen" option is not supported:
-macOS can't switch to 640×480, so the game stays windowed.
+`lanczos` is sharp and stays closest to the original art. `bicubic` is a little softer.
+`xbrz` is meant for pixel art and makes the game's painted graphics look waxy.
 
 ## How it works
 
@@ -55,7 +65,8 @@ macOS can't switch to 640×480, so the game stays windowed.
 | Windows-only `.exe` | Bundled Wine 11 (x86_64, runs 32-bit code in WoW64 mode). |
 | `WinTS.exe` requires Steam's legacy Steam2 `steam.dll` and exits with "Unable to load Steam.dll" | [`steam_stub/steam.c`](steam_stub/steam.c), a 2.5 KB 32-bit DLL that implements the four calls the game makes (`SteamStartup`, `SteamSetUser`, `SteamBlockingCall`, `SteamIsAppSubscribed`) and reports the app as owned. |
 | Blank white window (wined3d OpenGL framebuffer errors on macOS) | The launcher sets Wine's Direct3D renderer to `gdi` (software), which is fine for this 640×480 DirectDraw game. |
-| 640×480 is tiny on modern screens | The launcher raises Wine's system DPI (`LogPixels`), which makes Wine scale the window of this DPI-unaware game. |
+| 640×480 is tiny on modern screens, and macOS can't switch to 640×480 for the game's fullscreen mode | Bundled [cnc-ddraw](https://github.com/FunkyFr3sh/cnc-ddraw) (MIT) replaces DirectDraw: the launcher starts the game in fullscreen mode, and cnc-ddraw presents it in a resizable window or borderless fullscreen, upscaled with a GLSL shader. |
+| With cnc-ddraw loaded, the game crashes in `bass.dll` (the audio library is packed with PEtite, and the unpacker's `VirtualProtect` call crashes under Wine's WoW64) | [`tools/unpack_bass/unpack.py`](tools/unpack_bass/unpack.py) runs the unpacker in the [Unicorn](https://www.unicorn-engine.org/) CPU emulator at build time and rebuilds `bass.dll` as a plain, unpacked DLL with a normal import table. |
 | The game writes saves and caches into its own folder | The app keeps a read-only copy of the game and installs a writable copy into the Wine prefix. A content hash re-syncs that copy after a rebuild without touching saves. |
 
 Files:
@@ -64,3 +75,5 @@ Files:
 - [`launcher/TyperShark.sh`](launcher/TyperShark.sh): the app's executable (prefix setup, game install, launch)
 - [`steam_stub/steam.c`](steam_stub/steam.c): the Steam2 API stub
 - [`tools/extract_icon.py`](tools/extract_icon.py): pulls the icon out of `WinTS.exe`
+- [`tools/unpack_bass/unpack.py`](tools/unpack_bass/unpack.py): unpacks `bass.dll` by emulation
+- [`launcher/ddraw.ini`](launcher/ddraw.ini): the cnc-ddraw settings template
