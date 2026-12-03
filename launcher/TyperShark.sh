@@ -144,6 +144,9 @@ case "$(setting FILTER lanczos)" in
     *)        SHADER='Shaders\\interpolation\\lanczos2-sharp.glsl' ;;
 esac
 sed -i '' "s|^shader=.*|shader=$SHADER|" "$INI"
+# Older installs: cnc-ddraw locked the pointer to the window (devmode=false).
+grep -q '^devmode=' "$INI" || echo 'devmode=true' >> "$INI"
+sed -i '' 's/^devmode=.*/devmode=true/' "$INI"
 
 if ! grep -q '^[[:space:]]*RETINA[[:space:]]*=' "$SETTINGS"; then
     cat >> "$SETTINGS" <<'EOF'
