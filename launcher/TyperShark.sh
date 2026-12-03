@@ -150,7 +150,7 @@ if ! grep -q '^[[:space:]]*RETINA[[:space:]]*=' "$SETTINGS"; then
 
 # Retina: on draws the game at your display's full resolution, so the picture
 # is upscaled in one sharp step instead of being doubled by macOS afterwards.
-# Experimental.
+# Experimental: the pointer is half size and drag-resizing doesn't work.
 RETINA=off
 EOF
 fi

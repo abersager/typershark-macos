@@ -63,7 +63,9 @@ On a Retina display, Wine draws at half resolution by default, and macOS then
 doubles the picture. `RETINA=on` in `settings.conf` makes Wine draw at full
 resolution, so the game's 640×480 picture is upscaled in one sharp step. This is
 experimental and off by default. The launcher keeps the window the same size
-on screen when you switch it.
+on screen when you switch it. Known issues in this mode: the mouse pointer is half its
+normal size over the game (Wine shows the 32-pixel Windows cursor at 16 points),
+and the window can't be resized by dragging.
 
 ## Cleaned-up art
 
