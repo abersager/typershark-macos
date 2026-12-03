@@ -55,6 +55,8 @@ fi
 if [ -f "$WINEPREFIX/.typershark-dpi" ]; then
     wine reg add 'HKCU\Control Panel\Desktop' /v LogPixels /t REG_DWORD /d 96 /f
     rm -f "$WINEPREFIX/.typershark-dpi"
+    # ...and drop its SCALE block from settings.conf.
+    sed -i '' -e '/^# Window size as a multiple/,/^SCALE=/d' "$SETTINGS" 2>/dev/null
 fi
 
 # Install or update the game files. The game writes its save data (users/)
