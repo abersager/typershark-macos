@@ -11,7 +11,8 @@ redistribute the built app.
 
 1. In Steam (on any machine), download Typer Shark! Deluxe and copy its install
    folder (the one containing `WinTS.exe`) to `./typershark`.
-2. Install the toolchain: `brew install llvm lld` (for the small `steam.dll` stub) and
+2. Install the toolchain: Xcode or the Command Line Tools (`xcode-select --install`),
+   `brew install llvm lld` (for the small `steam.dll` stub), and
    Python 3. The build sets up a venv in `build/venv` with [Unicorn](https://pypi.org/project/unicorn/)
    to unpack `bass.dll`.
 3. Run `./build.sh` (or `./build.sh /path/to/game/folder`).
@@ -67,7 +68,7 @@ FILTER=lanczos   # lanczos (default), bicubic, fsr, xbrz, bilinear, nearest, crt
 | Blank white window (wined3d OpenGL framebuffer errors on macOS) | The launcher sets Wine's Direct3D renderer to `gdi` (software), which is fine for this 640×480 DirectDraw game. |
 | 640×480 is tiny on modern screens, and macOS can't switch to 640×480 for the game's fullscreen mode | Bundled [cnc-ddraw](https://github.com/FunkyFr3sh/cnc-ddraw) (MIT) replaces DirectDraw: the launcher starts the game in fullscreen mode, and cnc-ddraw presents it in a resizable window or borderless fullscreen, upscaled with a GLSL shader. |
 | With cnc-ddraw loaded, the game crashes in `bass.dll` (the audio library is packed with PEtite, and the unpacker's `VirtualProtect` call crashes under Wine's WoW64) | [`tools/unpack_bass/unpack.py`](tools/unpack_bass/unpack.py) runs the unpacker in the [Unicorn](https://www.unicorn-engine.org/) CPU emulator at build time and rebuilds `bass.dll` as a plain, unpacked DLL with a normal import table. |
-| Wine's process shows up as "Wine" in the menu bar, and Wine binds Quit to ⌥⌘Q so that ⌘Q reaches Windows programs | [`tools/patch_wine.py`](tools/patch_wine.py) renames the app in the Info.plist embedded in Wine's loader and changes the Quit shortcut in the mac driver to ⌘Q. Quitting that way lets the game shut down cleanly. The build re-signs both binaries. |
+| Wine's process shows up as "Wine" in the menu bar, and Wine binds Quit to ⌥⌘Q so that ⌘Q reaches Windows programs | [`tools/patch_wine.py`](tools/patch_wine.py) renames the app in the Info.plist embedded in Wine's loader and changes the Quit shortcut in the mac driver to ⌘Q. Quitting that way lets the game shut down cleanly. The build re-signs both binaries. The Dock ignores that Info.plist and would show the loader's file name, `wine`, so [`launcher/appname.c`](launcher/appname.c), a small library the launcher injects into Wine, sets the Dock name to "Typer Shark" with a private LaunchServices call. |
 | The game writes saves and caches into its own folder | The app keeps a read-only copy of the game and installs a writable copy into the Wine prefix. A content hash re-syncs that copy after a rebuild without touching saves. |
 
 Files:

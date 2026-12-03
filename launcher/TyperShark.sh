@@ -121,7 +121,8 @@ sed -i '' "s|^shader=.*|shader=$SHADER|" "$INI"
 wine reg add 'HKLM\Software\PopCap\TyperShark' /v ScreenMode /t REG_DWORD /d 1 /f /reg:32
 
 cd "$GAME" || exit 1
-wine WinTS.exe "$@"
+# appname.dylib makes the Dock show "Typer Shark" instead of "wine".
+DYLD_INSERT_LIBRARIES="$RES/appname.dylib" wine WinTS.exe "$@"
 status=$?
 wineserver --wait
 exit $status

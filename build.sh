@@ -90,6 +90,10 @@ python3 "$ROOT/tools/patch_wine.py" "$RES/wine"
 for f in wine winemac.so; do
     codesign --force --sign - "$RES/wine/lib/wine/x86_64-unix/$f"
 done
+# Dock name, see launcher/appname.c.
+xcrun clang -arch x86_64 -mmacosx-version-min=10.15 -dynamiclib -O2 \
+    -framework CoreFoundation -o "$RES/appname.dylib" "$ROOT/launcher/appname.c"
+codesign --force --sign - "$RES/appname.dylib"
 
 # Game files (without Steam's bookkeeping folder) + the steam.dll stub.
 rsync -a --exclude 'steamapps' --exclude 'users' --exclude 'cached_*' \
