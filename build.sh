@@ -90,9 +90,11 @@ python3 "$ROOT/tools/patch_wine.py" "$RES/wine"
 for f in wine winemac.so; do
     codesign --force --sign - "$RES/wine/lib/wine/x86_64-unix/$f"
 done
-# Dock name, see launcher/appname.c.
-xcrun clang -arch x86_64 -mmacosx-version-min=10.15 -dynamiclib -O2 \
-    -framework CoreFoundation -o "$RES/appname.dylib" "$ROOT/launcher/appname.c"
+# Dock name: the Dock shows the loader's file name, so add a copy named
+# "Typer Shark" that launcher/appname.c makes Wine use.
+cp "$RES/wine/lib/wine/x86_64-unix/wine" "$RES/wine/lib/wine/x86_64-unix/Typer Shark"
+xcrun clang -arch x86_64 -mmacosx-version-min=10.15 -dynamiclib -O2 -Wall \
+    -o "$RES/appname.dylib" "$ROOT/launcher/appname.c"
 codesign --force --sign - "$RES/appname.dylib"
 
 # Game files (without Steam's bookkeeping folder) + the steam.dll stub.
