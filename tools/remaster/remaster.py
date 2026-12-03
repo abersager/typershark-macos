@@ -137,7 +137,7 @@ def main():
                 res = run(dejpg, bleed(rgb, opaque) if opaque is not None else rgb)
             # 32-bit uncompressed TGA, the variant the game's loader reads
             rgba = np.dstack([to_u8(res), np.full(res.shape[:2], 255, np.uint8)])
-            Image.fromarray(rgba, "RGBA").save(out / f"{path.stem}.tga")
+            Image.fromarray(rgba, "RGBA").save(out / f"{path.stem}.tga", orientation=1)  # top-down: the loader rejects bottom-up
         done += 1
     print(f"   {done} images cleaned up, {skipped} flat ones kept ({DEV.type})")
 
