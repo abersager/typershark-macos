@@ -59,6 +59,12 @@ FILTER=lanczos   # lanczos (default), bicubic, fsr, xbrz, bilinear, nearest, crt
 `lanczos` is sharp and stays closest to the original art. `bicubic` is a little softer.
 `xbrz` is meant for pixel art and makes the game's painted graphics look waxy.
 
+On a Retina display, Wine draws at half resolution by default, and macOS then
+doubles the picture. `RETINA=on` in `settings.conf` makes Wine draw at full
+resolution, so the game's 640×480 picture is upscaled in one sharp step. This is
+experimental and off by default. The launcher keeps the window the same size
+on screen when you switch it.
+
 ## Cleaned-up art
 
 The game's sprites are 3D renders that were reduced to 16–64-colour GIFs, which

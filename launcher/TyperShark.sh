@@ -145,6 +145,29 @@ case "$(setting FILTER lanczos)" in
 esac
 sed -i '' "s|^shader=.*|shader=$SHADER|" "$INI"
 
+if ! grep -q '^[[:space:]]*RETINA[[:space:]]*=' "$SETTINGS"; then
+    cat >> "$SETTINGS" <<'EOF'
+
+# Retina: on draws the game at your display's full resolution, so the picture
+# is upscaled in one sharp step instead of being doubled by macOS afterwards.
+# Experimental.
+RETINA=off
+EOF
+fi
+
+# Wine's Retina mode makes Windows pixels physical pixels, so the window
+# size cnc-ddraw keeps in ddraw.ini doubles (or halves) when it's switched.
+case "$(setting RETINA off)" in on|yes|y|true|1) RETINA=on ;; *) RETINA=off ;; esac
+if [ "$RETINA" != "$(cat "$WINEPREFIX/.typershark-retina" 2>/dev/null || echo off)" ]; then
+    echo "Retina mode $RETINA"
+    if [ "$RETINA" = on ]; then MODE=y; F=2; else MODE=n; F=0.5; fi
+    wine reg add 'HKCU\Software\Wine\Mac Driver' /v RetinaMode /t REG_SZ /d $MODE /f
+    /usr/bin/awk -v f=$F 'BEGIN { FS = OFS = "=" }
+        /^(width|height|posX|posY)=-?[0-9]+$/ && $2 != -32000 { $2 = int($2 * f) } { print }' \
+        "$INI" > "$INI.tmp" && mv "$INI.tmp" "$INI"
+    echo "$RETINA" > "$WINEPREFIX/.typershark-retina"
+fi
+
 # cnc-ddraw only takes over (and scales) when the game uses its fullscreen
 # mode, so always start the game in that mode. The game's own windowed/
 # fullscreen option is irrelevant here; Option+Return toggles instead.
