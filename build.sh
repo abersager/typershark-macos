@@ -85,6 +85,11 @@ RES="$APP/Contents/Resources"
 # Wine, without the Mono (.NET) and Gecko (IE) runtimes the game doesn't use.
 rsync -a --exclude 'share/wine/mono' --exclude 'share/wine/gecko' \
     "$WINE_EXTRACT/Wine Stable.app/Contents/Resources/wine/" "$RES/wine/"
+# Menu bar name "Typer Shark" instead of "Wine", and Cmd+Q quits.
+python3 "$ROOT/tools/patch_wine.py" "$RES/wine"
+for f in wine winemac.so; do
+    codesign --force --sign - "$RES/wine/lib/wine/x86_64-unix/$f"
+done
 
 # Game files (without Steam's bookkeeping folder) + the steam.dll stub.
 rsync -a --exclude 'steamapps' --exclude 'users' --exclude 'cached_*' \

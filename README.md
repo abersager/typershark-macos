@@ -43,7 +43,7 @@ The game renders at a fixed 640×480. The app shows it through
 an OpenGL shader:
 
 - The first window is the largest size that fits your main screen. Drag its edges to resize it.
-- **Option+Return** switches between the window and fullscreen.
+- **Option+Return** switches between the window and fullscreen. **⌘Q** quits.
 - Window size, position and fullscreen state are remembered when you quit
   (in `prefix/drive_c/Games/Typer Shark Deluxe/ddraw.ini`).
 - The game's own "Full Screen" checkbox has no effect.
@@ -67,6 +67,7 @@ FILTER=lanczos   # lanczos (default), bicubic, fsr, xbrz, bilinear, nearest, crt
 | Blank white window (wined3d OpenGL framebuffer errors on macOS) | The launcher sets Wine's Direct3D renderer to `gdi` (software), which is fine for this 640×480 DirectDraw game. |
 | 640×480 is tiny on modern screens, and macOS can't switch to 640×480 for the game's fullscreen mode | Bundled [cnc-ddraw](https://github.com/FunkyFr3sh/cnc-ddraw) (MIT) replaces DirectDraw: the launcher starts the game in fullscreen mode, and cnc-ddraw presents it in a resizable window or borderless fullscreen, upscaled with a GLSL shader. |
 | With cnc-ddraw loaded, the game crashes in `bass.dll` (the audio library is packed with PEtite, and the unpacker's `VirtualProtect` call crashes under Wine's WoW64) | [`tools/unpack_bass/unpack.py`](tools/unpack_bass/unpack.py) runs the unpacker in the [Unicorn](https://www.unicorn-engine.org/) CPU emulator at build time and rebuilds `bass.dll` as a plain, unpacked DLL with a normal import table. |
+| Wine's process shows up as "Wine" in the menu bar, and Wine binds Quit to ⌥⌘Q so that ⌘Q reaches Windows programs | [`tools/patch_wine.py`](tools/patch_wine.py) renames the app in the Info.plist embedded in Wine's loader and changes the Quit shortcut in the mac driver to ⌘Q. Quitting that way lets the game shut down cleanly. The build re-signs both binaries. |
 | The game writes saves and caches into its own folder | The app keeps a read-only copy of the game and installs a writable copy into the Wine prefix. A content hash re-syncs that copy after a rebuild without touching saves. |
 
 Files:
@@ -75,5 +76,6 @@ Files:
 - [`launcher/TyperShark.sh`](launcher/TyperShark.sh): the app's executable (prefix setup, game install, launch)
 - [`steam_stub/steam.c`](steam_stub/steam.c): the Steam2 API stub
 - [`tools/extract_icon.py`](tools/extract_icon.py): pulls the icon out of `WinTS.exe`
+- [`tools/patch_wine.py`](tools/patch_wine.py): app name and ⌘Q for the bundled Wine
 - [`tools/unpack_bass/unpack.py`](tools/unpack_bass/unpack.py): unpacks `bass.dll` by emulation
 - [`launcher/ddraw.ini`](launcher/ddraw.ini): the cnc-ddraw settings template
