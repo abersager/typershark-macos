@@ -5,7 +5,7 @@ Windows game *Typer Shark! Deluxe* (Steam app 3450). Wine is bundled inside the 
 so the target Mac doesn't need Wine, Homebrew, CrossOver or Steam installed.
 
 This repo contains no game files. Use it only with a copy you own, and don't
-redistribute the built app.
+redistribute the built app. See [Legal](#legal).
 
 ## Build
 
@@ -116,3 +116,23 @@ Files:
 - [`tools/remaster/remaster.py`](tools/remaster/remaster.py): the art clean-up
 - [`tools/unpack_bass/unpack.py`](tools/unpack_bass/unpack.py): unpacks `bass.dll` by emulation
 - [`launcher/ddraw.ini`](launcher/ddraw.ini): the cnc-ddraw settings template
+
+## Legal
+
+This is an unofficial project. It is not affiliated with or endorsed by PopCap
+Games, Electronic Arts or Valve. *Typer Shark* is a trademark of its owner.
+
+- The repo contains no game files. The build takes everything game-related from a
+  copy you supply, and the built app is for your own use. It contains the game,
+  so don't share it.
+- The game checks for Steam's old Steam2 service, which no longer exists and
+  never existed on macOS. [`steam_stub/steam.c`](steam_stub/steam.c) answers the
+  game's four Steam calls so that a copy you own can run on a Mac. It contains no
+  Valve code, and it isn't a general Steam emulator.
+- The code in this repo is under the [MIT License](LICENSE). The built app also
+  contains third-party software under its own licenses:
+  [Wine](https://www.winehq.org/) (LGPL 2.1, binaries from
+  [Gcenx's builds](https://github.com/Gcenx/macOS_Wine_builds)) and
+  [cnc-ddraw](https://github.com/FunkyFr3sh/cnc-ddraw)
+  ([MIT](third_party/cnc-ddraw-LICENSE.txt)). The art clean-up's models are
+  described [above](#cleaned-up-art).
