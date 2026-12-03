@@ -14,10 +14,10 @@ redistribute the built app.
 2. Install the toolchain: Xcode or the Command Line Tools (`xcode-select --install`),
    `brew install llvm lld` (for the small `steam.dll` stub), and
    Python 3. The build sets up a venv in `build/venv` with [Unicorn](https://pypi.org/project/unicorn/)
-   to unpack `bass.dll`.
+   to unpack `bass.dll`. Optionally, `brew install uv` for the [art clean-up](#cleaned-up-art).
 3. Run `./build.sh` (or `./build.sh /path/to/game/folder`).
 
-The output is `dist/Typer Shark.app`: about 385 MB, or about 128 MB as `dist/Typer Shark.zip`.
+The output is `dist/Typer Shark.app`: about 400 MB, or about 145 MB as `dist/Typer Shark.zip`.
 The build downloads a pinned, checksum-verified
 [Gcenx macOS Wine](https://github.com/Gcenx/macOS_Wine_builds) build (11.0 stable)
 and cnc-ddraw release once, and caches them in `build/cache`.
@@ -59,6 +59,30 @@ FILTER=lanczos   # lanczos (default), bicubic, fsr, xbrz, bilinear, nearest, crt
 `lanczos` is sharp and stays closest to the original art. `bicubic` is a little softer.
 `xbrz` is meant for pixel art and makes the game's painted graphics look waxy.
 
+## Cleaned-up art
+
+The game's sprites are 3D renders that were reduced to 16–64-colour GIFs, which
+shows as dithering speckle and colour banding, and its backgrounds and buttons are
+JPEGs with compression blocks. The build runs AI restoration models over all
+of them and the app uses the results. The art keeps its original size, so the
+game looks the same, just cleaner. To play with the art exactly as shipped, set this in `settings.conf`:
+
+```
+ART=original     # or cleaned (default)
+```
+
+This step needs [uv](https://docs.astral.sh/uv/) (`brew install uv`) at build time.
+It downloads PyTorch into `build/venv-art` and three models into `build/cache`,
+and takes about a minute the first time. After that its result is cached.
+Without uv, or with `REMASTER=0 ./build.sh`, the app uses the original art.
+
+| Images | Model | Saved as |
+|---|---|---|
+| Colour GIFs | [1x-DitherDeleterV3-Smooth](https://openmodeldb.info/models/1x-DitherDeleterV3-Smooth), then [1x-Bandage-Smooth](https://openmodeldb.info/models/1x-Bandage-Smooth) (both by mutin-choler, WTFPL) | `.png` |
+| JPEGs, including JPEG alpha masks | [1x-DeJPG-realplksr-otf](https://openmodeldb.info/models/1x-DeJPG-realplksr-otf) (by Helaman, CC BY 4.0) | `.tga` |
+
+GIF alpha masks, bitmap fonts and flat UI images with fewer than 9 colours are left as they are.
+
 ## How it works
 
 | Problem | Fix |
@@ -69,6 +93,7 @@ FILTER=lanczos   # lanczos (default), bicubic, fsr, xbrz, bilinear, nearest, crt
 | 640×480 is tiny on modern screens, and macOS can't switch to 640×480 for the game's fullscreen mode | Bundled [cnc-ddraw](https://github.com/FunkyFr3sh/cnc-ddraw) (MIT) replaces DirectDraw: the launcher starts the game in fullscreen mode, and cnc-ddraw presents it in a resizable window or borderless fullscreen, upscaled with a GLSL shader. |
 | With cnc-ddraw loaded, the game crashes in `bass.dll` (the audio library is packed with PEtite, and the unpacker's `VirtualProtect` call crashes under Wine's WoW64) | [`tools/unpack_bass/unpack.py`](tools/unpack_bass/unpack.py) runs the unpacker in the [Unicorn](https://www.unicorn-engine.org/) CPU emulator at build time and rebuilds `bass.dll` as a plain, unpacked DLL with a normal import table. |
 | Wine's process shows up as "Wine" in the menu bar, and Wine binds Quit to ⌥⌘Q so that ⌘Q reaches Windows programs | [`tools/patch_wine.py`](tools/patch_wine.py) renames the app in the Info.plist embedded in Wine's loader and changes the Quit shortcut in the mac driver to ⌘Q. Quitting that way lets the game shut down cleanly. The build re-signs both binaries. The Dock ignores that Info.plist and shows the loader's file name, `wine`. So the build adds a copy of the loader named `Typer Shark`, and [`launcher/appname.c`](launcher/appname.c), a small library the launcher injects into Wine, intercepts the `execv` call Wine uses to start its loader and runs the copy instead. |
+| The art shows its age (dithered 32-colour sprites, blocky JPEGs) | [`tools/remaster/remaster.py`](tools/remaster/remaster.py) cleans each image with 1x restoration models (see above) and writes a replacement under the same name. The game's image loader tries `.tga`, `.jpg`, `.png`, `.gif` in that order, so a `.png` replaces a `.gif` and a `.tga` replaces a `.jpg`. The launcher installs these next to the untouched originals and removes them for `ART=original`. |
 | The game writes saves and caches into its own folder | The app keeps a read-only copy of the game and installs a writable copy into the Wine prefix. A content hash re-syncs that copy after a rebuild without touching saves. |
 
 Files:
@@ -78,5 +103,6 @@ Files:
 - [`steam_stub/steam.c`](steam_stub/steam.c): the Steam2 API stub
 - [`tools/extract_icon.py`](tools/extract_icon.py): pulls the icon out of `WinTS.exe`
 - [`tools/patch_wine.py`](tools/patch_wine.py): app name and ⌘Q for the bundled Wine
+- [`tools/remaster/remaster.py`](tools/remaster/remaster.py): the art clean-up
 - [`tools/unpack_bass/unpack.py`](tools/unpack_bass/unpack.py): unpacks `bass.dll` by emulation
 - [`launcher/ddraw.ini`](launcher/ddraw.ini): the cnc-ddraw settings template

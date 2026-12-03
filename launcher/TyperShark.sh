@@ -93,6 +93,36 @@ FILTER=lanczos
 EOF
 fi
 
+if ! grep -q '^[[:space:]]*ART[[:space:]]*=' "$SETTINGS"; then
+    cat >> "$SETTINGS" <<'EOF'
+
+# Game art:
+#   cleaned   sprites without dithering speckle and colour banding,
+#             backgrounds without JPEG blocks (default)
+#   original  the art exactly as shipped
+ART=cleaned
+EOF
+fi
+
+# Cleaned-up art (built by tools/remaster): files the game prefers over the
+# originals with the same name (.png over .gif, .tga over .jpg). The originals
+# stay untouched; ART=original removes the overrides again.
+ART_MODE="$(setting ART cleaned)"
+ART_LIST="$GAME/images/.cleaned-art"
+ART_STAMP="$ART_MODE $(cat "$RES/art-version" 2>/dev/null)"
+if [ "$(cat "$ART_LIST.stamp" 2>/dev/null)" != "$ART_STAMP" ]; then
+    if [ -f "$ART_LIST" ]; then
+        ( cd "$GAME/images" && tr '\n' '\0' < "$ART_LIST" | xargs -0 rm -f )
+        rm -f "$ART_LIST"
+    fi
+    if [ "$ART_MODE" != original ] && [ -d "$RES/art" ]; then
+        echo "Installing cleaned-up art"
+        /usr/bin/ditto "$RES/art" "$GAME/images"
+        ls "$RES/art" > "$ART_LIST"
+    fi
+    echo "$ART_STAMP" > "$ART_LIST.stamp"
+fi
+
 # cnc-ddraw config: created once with a window that fits the main screen,
 # afterwards cnc-ddraw keeps the window size/position/fullscreen state in it.
 INI="$GAME/ddraw.ini"

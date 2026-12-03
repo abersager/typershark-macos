@@ -6,7 +6,8 @@
 #
 # Output: dist/Typer Shark.app  (+ dist/Typer Shark.zip)
 # Needs:  Homebrew llvm + lld (to compile the 32-bit steam.dll stub), curl,
-#         python3 (a venv with the Unicorn emulator is created in build/).
+#         python3 (a venv with the Unicorn emulator is created in build/),
+#         Xcode Command Line Tools, and optionally uv (for the art clean-up).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
@@ -77,6 +78,44 @@ if [ ! -x "$WINE_EXTRACT/Wine Stable.app/Contents/Resources/wine/bin/wine" ]; th
     tar -xJf "$TARBALL" -C "$WINE_EXTRACT"
 fi
 
+# Cleaned-up art (tools/remaster): restoration models remove the sprites'
+# dithering/banding and the JPEGs' block artifacts, at the original size.
+# Needs uv (for a Python that PyTorch supports); results are cached.
+# REMASTER=0 skips it, and the app then uses the original art.
+ART_OUT=""
+if [ "${REMASTER:-1}" != 0 ]; then
+    echo "==> Cleaning up the art"
+    if ! command -v uv >/dev/null; then
+        echo "   uv not found (brew install uv): skipped, the app uses the original art"
+    else
+        MODELS="$CACHE/models"; mkdir -p "$MODELS"
+        MODEL_LIST="
+1x-DitherDeleterV3-Smooth 1e98cb5427d16baeb83033c574d1ca4d8dadf05dd043b32c3ba98f75e30f6205 https://drive.usercontent.google.com/download?id=1C6RTSFkBnidfBxBI6HjasgUEIgAzG3l3&export=download&confirm=t
+1x-Bandage-Smooth 79fe02644b8927c0a3bc0c73a62af496e56a1d438237d6de31438923242a4749 https://drive.usercontent.google.com/download?id=1Y-dQcOjUnftaAuhTtUoHJktpgRJWg2yQ&export=download&confirm=t
+1x-DeJPG-realplksr-otf 3bf4959fbd4b39b8877e73ea97a54d4280755371fe4bd64a2836c707d7fd485b https://github.com/Phhofm/models/releases/download/1xDeJPG_realplksr_otf/1xDeJPG_realplksr_otf.pth"
+        while read -r name sha url; do
+            [ -n "$name" ] && fetch "$url" "$sha" "models/$name.pth" >/dev/null
+        done <<< "$MODEL_LIST"
+        ART_KEY="$( { cat "$ROOT/tools/remaster/remaster.py"; echo "$MODEL_LIST";
+                     ( cd "$SRC_GAME/images" && find . -type f -print0 | sort -z | xargs -0 shasum -a 1 ); } |
+                   shasum -a 1 | cut -c1-16)"
+        ART_OUT="$BUILD/art-$ART_KEY"
+        if [ ! -f "$ART_OUT/.done" ]; then
+            if ! "$BUILD/venv-art/bin/python" -I -c "import torch, spandrel" 2>/dev/null; then
+                uv venv -q --allow-existing -p 3.12 "$BUILD/venv-art"
+                VIRTUAL_ENV="$BUILD/venv-art" uv pip install -q \
+                    torch==2.15.0 spandrel==0.4.2 pillow==13.0.0 numpy==2.5.5
+            fi
+            rm -rf "$BUILD"/art-*
+            "$BUILD/venv-art/bin/python" -I "$ROOT/tools/remaster/remaster.py" \
+                "$MODELS" "$SRC_GAME/images" "$ART_OUT"
+            touch "$ART_OUT/.done"
+        else
+            echo "   (cached)"
+        fi
+    fi
+fi
+
 echo "==> Assembling $APP"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
@@ -111,6 +150,13 @@ cp "$ROOT/launcher/ddraw.ini" "$RES/ddraw.ini"
 cp "$ROOT/third_party/cnc-ddraw-LICENSE.txt" "$RES/game/cnc-ddraw-LICENSE.txt"
 # Stamp so the launcher re-syncs the installed copy after a rebuild.
 ( cd "$RES/game" && find . -type f -print0 | sort -z | xargs -0 shasum -a 1 | shasum -a 1 | cut -c1-16 ) > "$RES/game-version"
+# Cleaned-up art: kept apart from the game files; the launcher installs it
+# next to the originals unless ART=original is set.
+if [ -n "$ART_OUT" ]; then
+    mkdir -p "$RES/art"
+    cp "$ART_OUT"/*.png "$ART_OUT"/*.tga "$RES/art/"
+    echo "$ART_KEY" > "$RES/art-version"
+fi
 
 cp "$ROOT/launcher/TyperShark.sh" "$APP/Contents/MacOS/TyperShark"
 chmod +x "$APP/Contents/MacOS/TyperShark"
