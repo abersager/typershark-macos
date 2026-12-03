@@ -1,0 +1,112 @@
+#!/bin/bash
+# Build a self-contained "Typer Shark.app" from your own Steam copy of
+# Typer Shark! Deluxe (Windows) plus a bundled Wine.
+#
+#   ./build.sh [path/to/steam/game/folder]     (default: ./typershark)
+#
+# Output: dist/Typer Shark.app  (+ dist/Typer Shark.zip)
+# Needs:  Homebrew llvm + lld (to compile the 32-bit steam.dll stub), curl.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+SRC_GAME="${1:-$ROOT/typershark}"
+BUILD="$ROOT/build"
+CACHE="$BUILD/cache"
+DIST="$ROOT/dist"
+APP="$DIST/Typer Shark.app"
+
+WINE_VERSION="11.0_1"
+WINE_URL="https://github.com/Gcenx/macOS_Wine_builds/releases/download/${WINE_VERSION}/wine-stable-${WINE_VERSION}-macos-x64.tar.xz"
+WINE_SHA256="b50dc50ec7f41d58b115a6b685d4d1315ba3c797bd3aa0f49213f2703cb82388"
+
+CLANG="${CLANG:-$(brew --prefix llvm 2>/dev/null)/bin/clang}"
+LLD_LINK="${LLD_LINK:-$(brew --prefix lld 2>/dev/null)/bin/lld-link}"
+
+die() { echo "error: $*" >&2; exit 1; }
+
+[ -f "$SRC_GAME/WinTS.exe" ] || die "WinTS.exe not found in $SRC_GAME"
+[ -x "$CLANG" ] || die "clang not found; brew install llvm (or set CLANG=)"
+[ -x "$LLD_LINK" ] || die "lld-link not found; brew install lld (or set LLD_LINK=)"
+mkdir -p "$BUILD" "$CACHE" "$DIST"
+
+echo "==> Building steam.dll stub"
+"$CLANG" --target=i686-pc-windows-msvc -O2 -ffreestanding -fno-builtin -fno-stack-protector \
+    -c "$ROOT/steam_stub/steam.c" -o "$BUILD/steam.obj"
+"$LLD_LINK" /nologo /dll /machine:x86 /nodefaultlib /entry:DllMainCRTStartup \
+    /out:"$BUILD/steam.dll" "$BUILD/steam.obj"
+
+echo "==> Fetching Wine $WINE_VERSION"
+TARBALL="$CACHE/$(basename "$WINE_URL")"
+if [ ! -f "$TARBALL" ] || ! echo "$WINE_SHA256  $TARBALL" | shasum -a 256 -c - >/dev/null 2>&1; then
+    curl -fL --progress-bar -o "$TARBALL.part" "$WINE_URL"
+    mv "$TARBALL.part" "$TARBALL"
+fi
+echo "$WINE_SHA256  $TARBALL" | shasum -a 256 -c - >/dev/null || die "Wine checksum mismatch"
+WINE_EXTRACT="$CACHE/wine-$WINE_VERSION"
+if [ ! -x "$WINE_EXTRACT/Wine Stable.app/Contents/Resources/wine/bin/wine" ]; then
+    rm -rf "$WINE_EXTRACT"; mkdir -p "$WINE_EXTRACT"
+    tar -xJf "$TARBALL" -C "$WINE_EXTRACT"
+fi
+
+echo "==> Assembling $APP"
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+RES="$APP/Contents/Resources"
+
+# Wine, without the Mono (.NET) and Gecko (IE) runtimes the game doesn't use.
+rsync -a --exclude 'share/wine/mono' --exclude 'share/wine/gecko' \
+    "$WINE_EXTRACT/Wine Stable.app/Contents/Resources/wine/" "$RES/wine/"
+
+# Game files (without Steam's bookkeeping folder) + the steam.dll stub.
+rsync -a --exclude 'steamapps' --exclude 'users' --exclude 'cached_*' \
+    --exclude 'popcapgame*.exe' --exclude '.DS_Store' "$SRC_GAME/" "$RES/game/"
+cp "$BUILD/steam.dll" "$RES/game/steam.dll"
+# Stamp so the launcher re-syncs the installed copy after a rebuild.
+( cd "$RES/game" && find . -type f -print0 | sort -z | xargs -0 shasum -a 1 | shasum -a 1 | cut -c1-16 ) > "$RES/game-version"
+
+cp "$ROOT/launcher/TyperShark.sh" "$APP/Contents/MacOS/TyperShark"
+chmod +x "$APP/Contents/MacOS/TyperShark"
+
+# Icon from the game's own exe.
+ICONSET="$BUILD/TyperShark.iconset"
+rm -rf "$ICONSET"; mkdir -p "$ICONSET"
+python3 -I "$ROOT/tools/extract_icon.py" "$SRC_GAME/WinTS.exe" "$BUILD/TyperShark.ico" >/dev/null
+sips -s format png "$BUILD/TyperShark.ico" --out "$BUILD/icon48.png" >/dev/null
+for s in 16 32 128 256 512; do
+    sips -z $s $s "$BUILD/icon48.png" --out "$ICONSET/icon_${s}x${s}.png" >/dev/null
+    sips -z $((s*2)) $((s*2)) "$BUILD/icon48.png" --out "$ICONSET/icon_${s}x${s}@2x.png" >/dev/null
+done
+iconutil -c icns "$ICONSET" -o "$RES/TyperShark.icns"
+
+cat > "$APP/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
+    <key>CFBundleExecutable</key><string>TyperShark</string>
+    <key>CFBundleIconFile</key><string>TyperShark</string>
+    <key>CFBundleIdentifier</key><string>local.typershark.wine</string>
+    <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+    <key>CFBundleName</key><string>Typer Shark</string>
+    <key>CFBundleDisplayName</key><string>Typer Shark</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>1.02</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>LSApplicationCategoryType</key><string>public.app-category.educational-games</string>
+    <key>LSMinimumSystemVersion</key><string>10.15</string>
+    <key>NSHighResolutionCapable</key><false/>
+    <key>LSUIElement</key><true/>
+</dict>
+</plist>
+PLIST
+
+echo "==> Ad-hoc signing"
+codesign --force --deep --sign - "$APP" 2>/dev/null || echo "   (codesign failed; app still works locally)"
+
+echo "==> Zipping"
+rm -f "$DIST/Typer Shark.zip"
+( cd "$DIST" && ditto -c -k --keepParent "Typer Shark.app" "Typer Shark.zip" )
+
+du -sh "$APP" "$DIST/Typer Shark.zip"
+echo "Done: $APP"
