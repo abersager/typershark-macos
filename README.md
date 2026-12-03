@@ -125,10 +125,12 @@ Games, Electronic Arts or Valve. *Typer Shark* is a trademark of its owner.
 - The repo contains no game files. The build takes everything game-related from a
   copy you supply, and the built app is for your own use. It contains the game,
   so don't share it.
-- The game checks for Steam's old Steam2 service, which no longer exists and
-  never existed on macOS. [`steam_stub/steam.c`](steam_stub/steam.c) answers the
-  game's four Steam calls so that a copy you own can run on a Mac. It contains no
-  Valve code, and it isn't a general Steam emulator.
+- The game checks ownership through Steam's legacy Steam2 API (`steam.dll`), which
+  only the Windows Steam client answers. The Mac Steam client doesn't run Windows
+  games, so on a Mac those calls would otherwise need Windows Steam running inside
+  Wine. [`steam_stub/steam.c`](steam_stub/steam.c) answers the game's four Steam
+  calls instead, so a copy you own runs without it. It contains no Valve code, and
+  it isn't a general Steam emulator.
 - The code in this repo is under the [MIT License](LICENSE). The built app also
   contains third-party software under its own licenses:
   [Wine](https://www.winehq.org/) (LGPL 2.1, binaries from
